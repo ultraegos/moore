@@ -1,0 +1,43 @@
+name: Build MacroPanel (JC8012P4A1C V2)
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container:
+      image: espressif/idf:release-v6.1
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Fetch and patch V2 vendor drivers
+        run: |
+          if [ -d "macropanel-stage1" ]; then
+            cd macropanel-stage1
+          fi
+          rm -rf components/board_drivers
+          chmod +x tools/setup_vendor.sh
+          ./tools/setup_vendor.sh
+
+      - name: Build and merge firmware binary
+        run: |
+          if [ -d "macropanel-stage1" ]; then
+            cd macropanel-stage1
+          fi
+          idf.py set-target esp32p4
+          idf.py build
+          esptool --chip esp32p4 merge-bin \
+            -o build/macropanel-stage1-v2-full.bin \
+            @build/flash_args
+
+      - name: Upload merged firmware artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: macropanel-stage1-v2-full
+          path: "**/build/macropanel-stage1-v2-full.bin"
+          if-no-files-found: error
