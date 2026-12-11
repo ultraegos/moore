@@ -14,6 +14,10 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+        with:
+         ref: ${{ github.sha }}
+         fetch-depth: 1
+         persist-credentials: false
 
       - name: Fetch and patch V2 vendor drivers
         run: |
@@ -40,4 +44,4 @@ jobs:
         with:
           name: macropanel-stage1-v2-full
           path: "**/build/macropanel-stage1-v2-full.bin"
-          if-no-files-found: error
+          if-no-files-found: error    
