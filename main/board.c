@@ -21,18 +21,19 @@
 
 static const char *TAG = "board";
 
-/* Pins from the JC8012P4A1 vendor BSP (profi-max/JC8012P4A1_BSP_ESP32P4) */
-#define PIN_LCD_RST   GPIO_NUM_27
-#define PIN_LCD_LED   GPIO_NUM_23
-#define PIN_TP_RST    GPIO_NUM_22
-#define PIN_TP_INT    GPIO_NUM_21
-#define PIN_I2C_SDA   GPIO_NUM_7
-#define PIN_I2C_SCL   GPIO_NUM_8
+/* Pins for Guition JC8012P4A1C_I_W_Y */
+#define PIN_LCD_RST       GPIO_NUM_27
+#define PIN_LCD_LED       GPIO_NUM_23
+#define PIN_LCD_LED_ALT   GPIO_NUM_26
+#define PIN_TP_RST        GPIO_NUM_22
+#define PIN_TP_INT        GPIO_NUM_21
+#define PIN_I2C_SDA       GPIO_NUM_7
+#define PIN_I2C_SCL       GPIO_NUM_8
 
 #define MIPI_DSI_PHY_LDO_CHAN 3
 #define MIPI_DSI_PHY_LDO_MV   2500
 
-#define LVGL_BUF_LINES 80   /* partial render buffer height, in physical lines */
+#define LVGL_BUF_LINES 80
 
 static esp_lcd_panel_handle_t s_panel;
 static esp_lcd_touch_handle_t s_touch;
@@ -47,11 +48,12 @@ static esp_err_t backlight_init(void)
         .speed_mode = LEDC_LOW_SPEED_MODE,
         .duty_resolution = LEDC_TIMER_10_BIT,
         .timer_num = LEDC_TIMER_1,
-        .freq_hz = 20000,
+        .freq_hz = 5000,
         .clk_cfg = LEDC_AUTO_CLK,
     };
     ESP_RETURN_ON_ERROR(ledc_timer_config(&timer), TAG, "ledc timer");
-    const ledc_channel_config_t ch = {
+
+    const ledc_channel_config_t ch0 = {
         .gpio_num = PIN_LCD_LED,
         .speed_mode = LEDC_LOW_SPEED_MODE,
         .channel = LEDC_CHANNEL_6,
@@ -59,14 +61,27 @@ static esp_err_t backlight_init(void)
         .duty = 0,
         .hpoint = 0,
     };
-    return ledc_channel_config(&ch);
+    ESP_RETURN_ON_ERROR(ledc_channel_config(&ch0), TAG, "backlight ch0");
+
+    const ledc_channel_config_t ch1 = {
+        .gpio_num = PIN_LCD_LED_ALT,
+        .speed_mode = LEDC_LOW_SPEED_MODE,
+        .channel = LEDC_CHANNEL_7,
+        .timer_sel = LEDC_TIMER_1,
+        .duty = 0,
+        .hpoint = 0,
+    };
+    return ledc_channel_config(&ch1);
 }
 
 void board_backlight_set(uint8_t percent)
 {
     if (percent > 100) percent = 100;
-    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_6, (1023 * percent) / 100);
+    uint32_t duty = (1023 * percent) / 100;
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_6, duty);
     ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_6);
+    ledc_set_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_7, duty);
+    ledc_update_duty(LEDC_LOW_SPEED_MODE, LEDC_CHANNEL_7);
 }
 
 /* ------------------------------------------------------------------ display */
@@ -106,6 +121,8 @@ static esp_err_t display_init(void)
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_jd9365(io, &panel_cfg, &s_panel), TAG, "jd9365");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(s_panel), TAG, "panel reset");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "panel init");
+    /* Required: turn display output ON (0x29) after init */
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "disp on");
     return ESP_OK;
 }
 
@@ -222,10 +239,9 @@ static esp_err_t lvgl_setup(void)
     return ESP_OK;
 }
 
-/* Color stripes (red, green, blue, white) so a working panel is visible even if later stages fail. */
 static void test_pattern(void)
 {
-    uint16_t *line = heap_caps_malloc(PANEL_NATIVE_W * 2, MALLOC_CAP_DEFAULT);
+    uint16_t *line = heap_caps_malloc(PANEL_NATIVE_W * 2, MALLOC_CAP_DMA);
     if (!line) return;
     static const uint16_t colors[4] = { 0xF800, 0x07E0, 0x001F, 0xFFFF };
     for (int x = 0; x < PANEL_NATIVE_W; x++) line[x] = colors[x / (PANEL_NATIVE_W / 4)];
@@ -238,12 +254,11 @@ static void test_pattern(void)
 esp_err_t board_init(void)
 {
     ESP_RETURN_ON_ERROR(backlight_init(), TAG, "backlight");
-    board_backlight_set(0);
+    board_backlight_set(100);
     ESP_LOGI(TAG, "initializing display");
     ESP_RETURN_ON_ERROR(display_init(), TAG, "display");
     ESP_LOGI(TAG, "display up, showing test pattern");
     test_pattern();
-    board_backlight_set(100);
     vTaskDelay(pdMS_TO_TICKS(1500));
 
     ESP_LOGI(TAG, "initializing touch");
@@ -256,7 +271,6 @@ esp_err_t board_init(void)
     return ESP_OK;
 }
 
-/* Called by main after the UI exists, so the panel is not shown blank. */
 void board_start_lvgl_task(void)
 {
     xTaskCreatePinnedToCore(lvgl_task, "lvgl", 12288, NULL, 5, NULL, 1);
