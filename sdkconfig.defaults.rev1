@@ -1,0 +1,4 @@
+# ESP32-P4 chip revision older than v3 (v1.x), as in the vendor's demos
+CONFIG_ESP32P4_SELECTS_REV_LESS_V3=y
+CONFIG_ESP32P4_REV_MIN_1=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_360=y

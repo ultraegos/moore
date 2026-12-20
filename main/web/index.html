@@ -1,0 +1,253 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Macro Panel</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--fg:#1a1d24;--mut:#6b7280;--line:#d7dbe3;--acc:#2f4f8f;--chip:#eef1f7}
+@media (prefers-color-scheme:dark){:root{--bg:#10131a;--fg:#e6e9ef;--mut:#9aa3b2;--line:#2a3140;--acc:#6b93e6;--chip:#1b2130}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.4 system-ui,sans-serif}
+main{max-width:1150px;margin:0 auto;padding:16px}
+h1{font-size:20px;margin:0 0 4px}h2{font-size:16px;margin:26px 0 8px}
+.mut{color:var(--mut)}.ok{color:#2e9d5b}.warn{color:#d98a1f}.bad{color:#d64545}
+table{width:100%;border-collapse:collapse}td,th{padding:6px 4px;border-bottom:1px solid var(--line);vertical-align:middle;text-align:left}
+input,select,button,textarea{font:inherit;color:inherit;background:transparent;border:1px solid var(--line);border-radius:6px;padding:5px 7px}
+input[type=text],input[type=password],input[type=number]{width:100%;box-sizing:border-box}
+button{cursor:pointer}button.pri{background:var(--acc);color:#fff;border-color:var(--acc)}
+.mods label,.inl{margin-right:8px;white-space:nowrap}.mods input,.inl input{margin-right:3px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:10px}
+.tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center;margin:10px 0}
+.chip{padding:6px 14px;border-radius:999px;background:var(--chip);border:1px solid var(--line);cursor:pointer}
+.chip.on{background:var(--acc);color:#fff;border-color:var(--acc)}
+tr.err td{background:rgba(214,69,69,.14)}
+.act{display:flex;gap:6px;flex-wrap:wrap;align-items:center}.act input[type=text],.act input[type=number]{width:auto;min-width:70px}
+.bar{position:sticky;bottom:0;background:var(--bg);padding:10px 0;border-top:1px solid var(--line);margin-top:14px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+@media (max-width:760px){thead{display:none}td{display:block;border:0}tr{display:block;border-bottom:1px solid var(--line);padding:6px 0}}
+</style></head><body><main>
+<h1>Macro Panel</h1>
+<div id="status" class="mut">loading...</div>
+
+<h2>Pages and buttons</h2>
+<div class="tabs" id="tabs"></div>
+<div class="row" id="pagebar"></div>
+<table><thead><tr><th>#</th><th>Label</th><th>Second line</th><th>Type</th><th>Action</th><th>Colour</th><th></th></tr></thead>
+<tbody id="rows"></tbody></table>
+<p class="mut">Each page has 12 slots (4 x 3). Set a slot's type to &ldquo;none&rdquo; to leave it empty. Shortcut keys: letters, digits, F1-F24, Enter, Esc, Tab, Space, arrows, PgUp, PgDn, Del, ... Widgets show live information and refresh when tapped.</p>
+
+<h2>Time, widgets and data</h2>
+<div id="settings"></div>
+
+<div class="bar"><button class="pri" id="save">Save everything</button><button id="reload">Discard changes</button><span id="msg"></span><span id="dirty" class="warn"></span></div>
+
+<h2>Bluetooth keyboard</h2>
+<div id="btstatus" class="mut"></div>
+<div class="row"><button id="btpair">Start pairing (2 minutes)</button><button id="btstop">Stop pairing</button><button id="btforget">Forget all paired devices</button><span id="btmsg"></span></div>
+<p class="mut">Press <b>Start pairing</b>, then on the computer or phone open Bluetooth settings and add the device with the name set above. The panel is only discoverable during those 2 minutes and refuses new devices otherwise, because your buttons can type text. Already paired devices reconnect by themselves.</p>
+
+<h2>Wi-Fi</h2>
+<div class="row"><input type="text" id="ssid" placeholder="Network name (SSID)" style="max-width:260px"><input type="password" id="wpass" placeholder="Password" style="max-width:260px"><button id="wsave">Save &amp; connect</button><span id="wmsg"></span></div>
+
+<h2>Network address</h2>
+<div class="row"><select id="ipmode"><option value="dhcp">Automatic (DHCP)</option><option value="static">Fixed IP address</option></select>
+<input type="text" id="ip" placeholder="IP, e.g. 192.168.1.50" style="max-width:190px"><input type="text" id="mask" placeholder="Netmask, 255.255.255.0" style="max-width:190px"><input type="text" id="gw" placeholder="Gateway" style="max-width:160px"><input type="text" id="dns" placeholder="DNS (optional)" style="max-width:160px">
+<button id="ipsave">Save address</button><span id="ipmsg"></span></div>
+<p class="mut">The panel reconnects after saving. If you changed the IP, reopen this page at the new address (it is shown on the panel).</p>
+
+<h2>Touch</h2>
+<div class="row"><button id="cal">Calibrate touch on the panel</button><button id="calreset">Reset to default</button><span id="calmsg"></span></div>
+<p class="mut">If taps land in the wrong place, calibrate: the panel shows four crosshairs, tap each one.</p>
+
+<h2>Widget data</h2>
+<div id="wstatus" class="mut"></div>
+<div class="row"><button id="wrefresh">Refresh widgets now</button></div>
+
+<div class="row"><button id="restart">Restart panel</button><span id="rmsg" class="mut"></span></div>
+
+<h2>Use from scripts</h2>
+<pre id="apihelp" class="mut" style="white-space:pre-wrap;overflow:auto"></pre>
+</main>
+<script>
+const $=s=>document.querySelector(s),MAXP=8,SLOTS=12;
+let S=null,P=[],ST={},cur=0,dirty=false,errAt=null,keyTouched=false;
+const TZ=[["UTC","UTC0"],["America/Sao_Paulo","<-03>3"],["America/Bahia","<-03>3"],["America/Manaus","<-04>4"],["America/Argentina/Buenos_Aires","<-03>3"],["America/Santiago","<-04>4<-03>,M9.1.6/24,M4.1.6/24"],["America/Bogota","<-05>5"],["America/Lima","<-05>5"],["America/Mexico_City","CST6"],["America/New_York","EST5EDT,M3.2.0,M11.1.0"],["America/Toronto","EST5EDT,M3.2.0,M11.1.0"],["America/Chicago","CST6CDT,M3.2.0,M11.1.0"],["America/Denver","MST7MDT,M3.2.0,M11.1.0"],["America/Phoenix","MST7"],["America/Los_Angeles","PST8PDT,M3.2.0,M11.1.0"],["America/Vancouver","PST8PDT,M3.2.0,M11.1.0"],["America/Anchorage","AKST9AKDT,M3.2.0,M11.1.0"],["Pacific/Honolulu","HST10"],["Atlantic/Azores","<-01>1<+00>,M3.5.0/0,M10.5.0/1"],["Europe/London","GMT0BST,M3.5.0/1,M10.5.0"],["Europe/Dublin","IST-1GMT0,M10.5.0,M3.5.0/1"],["Europe/Lisbon","WET0WEST,M3.5.0/1,M10.5.0"],["Europe/Paris","CET-1CEST,M3.5.0,M10.5.0/3"],["Europe/Berlin","CET-1CEST,M3.5.0,M10.5.0/3"],["Europe/Madrid","CET-1CEST,M3.5.0,M10.5.0/3"],["Europe/Rome","CET-1CEST,M3.5.0,M10.5.0/3"],["Europe/Amsterdam","CET-1CEST,M3.5.0,M10.5.0/3"],["Europe/Zurich","CET-1CEST,M3.5.0,M10.5.0/3"],["Europe/Stockholm","CET-1CEST,M3.5.0,M10.5.0/3"],["Europe/Warsaw","CET-1CEST,M3.5.0,M10.5.0/3"],["Europe/Athens","EET-2EEST,M3.5.0/3,M10.5.0/4"],["Europe/Helsinki","EET-2EEST,M3.5.0/3,M10.5.0/4"],["Europe/Kyiv","EET-2EEST,M3.5.0/3,M10.5.0/4"],["Europe/Istanbul","<+03>-3"],["Europe/Moscow","MSK-3"],["Africa/Cairo","EET-2EEST,M4.5.5/0,M10.5.4/24"],["Africa/Lagos","WAT-1"],["Africa/Nairobi","EAT-3"],["Africa/Johannesburg","SAST-2"],["Asia/Dubai","<+04>-4"],["Asia/Tehran","<+0330>-3:30"],["Asia/Karachi","PKT-5"],["Asia/Kolkata","IST-5:30"],["Asia/Dhaka","<+06>-6"],["Asia/Bangkok","<+07>-7"],["Asia/Jakarta","WIB-7"],["Asia/Singapore","<+08>-8"],["Asia/Hong_Kong","HKT-8"],["Asia/Shanghai","CST-8"],["Asia/Tokyo","JST-9"],["Asia/Seoul","KST-9"],["Australia/Perth","AWST-8"],["Australia/Brisbane","AEST-10"],["Australia/Sydney","AEST-10AEDT,M10.1.0,M4.1.0/3"],["Pacific/Auckland","NZST-12NZDT,M9.5.0,M4.1.0/3"]];
+const TYPES=[["none","none"],["hotkey","shortcut"],["media","media key"],["text","type text"],["launch","launch program"],["widget","widget"],["action","panel action"]];
+const MODS=[["ctrl","Ctrl"],["shift","Shift"],["alt","Alt"],["gui","Win/Cmd"]];
+const WIDGETS=[["clock","clock"],["weather","weather"],["currency","currency"],["stock","stock"]];
+
+function h(t,a={},...k){const e=document.createElement(t);for(const[x,v]of Object.entries(a)){if(x==="class")e.className=v;else if(x.startsWith("on")||["value","checked","disabled","selected","textContent","title"].includes(x))e[x]=v;else e.setAttribute(x,v)}k.flat().forEach(c=>e.append(c));return e}
+async function api(p,o){const r=await fetch(p,o);const j=await r.json().catch(()=>({}));if(!r.ok||j.ok===false)throw new Error(j.error||r.statusText);return j}
+function mark(){dirty=true;$("#dirty").textContent="Unsaved changes"}
+function say(t,bad){const m=$("#msg");m.textContent=t;m.className=bad?"bad":"ok";clearTimeout(say.t);say.t=setTimeout(()=>m.textContent="",5000)}
+
+/* ---- model helpers: every input writes straight into the model, nothing is ever read back from the page ---- */
+function txt(o,f,a={}){const e=h("input",{type:"text",value:o[f]??"",...a});e.oninput=()=>{o[f]=e.value;mark()};return e}
+function numf(o,f,a={}){const e=h("input",{type:"number",value:o[f]??"",step:"any",...a});e.oninput=()=>{o[f]=e.value===""?undefined:parseFloat(e.value);mark()};return e}
+function chk(o,f,label){const e=h("input",{type:"checkbox",checked:!!o[f]});e.onchange=()=>{o[f]=e.checked;mark()};return h("label",{class:"inl"},e,label)}
+function sel(o,f,opts,a={}){const e=h("select",a);opts.forEach(([v,l])=>e.append(h("option",{value:v,textContent:l,selected:String(o[f]??"")===v})));e.onchange=()=>{o[f]=e.value;mark()};return e}
+function setType(b,t){const keep={label:b.label||"",sub:b.sub||"",color:b.color||""};Object.keys(b).forEach(k=>delete b[k]);Object.assign(b,keep,{type:t});
+  if(t==="hotkey"){b.mods=["ctrl"];b.key=""}
+  if(t==="media")b.media=S.catalog.media[0];
+  if(t==="text"){b.text="";b.enter=false}
+  if(t==="launch"){b.launcher=S.catalog.launchers[0].id;b.text=""}
+  if(t==="widget")setWidget(b,"clock");
+  if(t==="action")b.action=S.catalog.actions[0].id}
+function setWidget(b,k){["tz","h12","seconds","lat","lon","fahrenheit","from","to","amount","symbol"].forEach(x=>delete b[x]);b.widget=k;
+  if(k==="clock"){b.tz="";b.h12=false;b.seconds=false}
+  if(k==="currency"){b.from="USD";b.to="EUR";b.amount=1}
+  if(k==="stock")b.symbol="";
+  if(k==="weather")b.fahrenheit=false}
+
+/* ---- rendering ---- */
+function widgetCell(b){
+  const box=h("div",{class:"act"});
+  const ws=sel(b,"widget",WIDGETS);ws.onchange=()=>{setWidget(b,ws.value);mark();render()};box.append(ws);
+  if(b.widget==="clock"){
+    const z=h("select");z.append(h("option",{value:"",textContent:"default time zone",selected:!b.tz}));
+    let picked=!b.tz;
+    TZ.forEach(([n,p])=>{const on=!picked&&b.tz===p;if(on)picked=true;z.append(h("option",{value:p,textContent:n,selected:on}))});
+    if(!picked)z.append(h("option",{value:b.tz,textContent:"custom ("+b.tz+")",selected:true}));
+    z.onchange=()=>{b.tz=z.value;mark()};box.append(z,chk(b,"h12","12-hour"),chk(b,"seconds","seconds"));
+  }else if(b.widget==="weather"){
+    const q=h("input",{type:"text",placeholder:"city name",style:"width:130px"});
+    const res=h("select",{style:"display:none"});
+    const go=h("button",{type:"button",textContent:"Find",onclick:async()=>{
+      try{const r=await fetch("https://geocoding-api.open-meteo.com/v1/search?count=6&language=en&format=json&name="+encodeURIComponent(q.value.trim()));const j=await r.json();
+        const list=j.results||[];res.replaceChildren(h("option",{value:"",textContent:list.length?"pick one...":"nothing found"}),...list.map((x,i)=>h("option",{value:String(i),textContent:[x.name,x.admin1,x.country].filter(Boolean).join(", ")})));res.style.display="";
+        res.onchange=()=>{const x=list[+res.value];if(!x)return;b.lat=+x.latitude.toFixed(4);b.lon=+x.longitude.toFixed(4);if(!b.label)b.label=x.name;mark();render()}
+      }catch(e){res.replaceChildren(h("option",{textContent:"search unavailable here - type latitude/longitude"}));res.style.display=""}}});
+    box.append(q,go,res,h("span",{class:"mut"},"lat"),numf(b,"lat",{style:"width:90px"}),h("span",{class:"mut"},"lon"),numf(b,"lon",{style:"width:90px"}),chk(b,"fahrenheit","\u00B0F"));
+  }else if(b.widget==="currency"){
+    box.append(h("span",{class:"mut"},"amount"),numf(b,"amount",{style:"width:90px"}),txt(b,"from",{maxLength:3,placeholder:"USD",style:"width:60px"}),h("span",{class:"mut"},"in"),txt(b,"to",{maxLength:3,placeholder:"EUR",style:"width:60px"}));
+  }else if(b.widget==="stock"){
+    box.append(txt(b,"symbol",{maxLength:15,placeholder:"AAPL",style:"width:110px"}),h("span",{class:"mut"},"US symbols; see data settings below"));
+  }
+  return box}
+function actionCell(b){
+  const td=h("td");
+  if(b.type==="hotkey"){
+    const m=h("span",{class:"mods"});
+    MODS.forEach(([k,l])=>{const c=h("input",{type:"checkbox",checked:(b.mods||[]).includes(k)});c.onchange=()=>{const s=new Set(b.mods||[]);c.checked?s.add(k):s.delete(k);b.mods=[...s];mark()};m.append(h("label",{},c,l))});
+    td.append(h("div",{class:"act"},m,txt(b,"key",{placeholder:"key, e.g. C or F5",list:"keys",style:"width:140px"})))
+  }else if(b.type==="media"){
+    td.append(sel(b,"media",S.catalog.media.map(n=>[n,n])))
+  }else if(b.type==="text"){
+    td.append(h("div",{class:"act"},txt(b,"text",{placeholder:"text to type",maxLength:95}),chk(b,"enter","then Enter")))
+  }else if(b.type==="launch"){
+    td.append(h("div",{class:"act"},sel(b,"launcher",S.catalog.launchers.map(l=>[l.id,l.name])),txt(b,"text",{placeholder:"program, e.g. notepad or firefox",maxLength:95})))
+  }else if(b.type==="action"){
+    td.append(sel(b,"action",S.catalog.actions.map(a=>[a.id,a.name])))
+  }else if(b.type==="widget"){td.append(widgetCell(b))
+  }else td.append(h("span",{class:"mut"},"-"));
+  return td}
+function render(){
+  const body=$("#rows");body.replaceChildren();
+  const page=P[cur];
+  page.buttons.forEach((b,i)=>{
+    const ts=sel(b,"type",TYPES);ts.onchange=()=>{setType(b,ts.value);mark();render()};
+    const test=h("button",{type:"button",textContent:b.type==="widget"?"Refresh":"Test",disabled:b.type==="none",onclick:async()=>{try{
+      if(b.type==="widget")await api("/api/refresh",{method:"POST",body:"{}"});else await api("/api/press",{method:"POST",body:JSON.stringify({page:cur,index:i})});say("sent")}catch(e){say(e.message,1)}}});
+    const tr=h("tr",{class:errAt&&errAt[0]===cur&&errAt[1]===i?"err":""});
+    tr.append(h("td",{class:"mut"},String(i+1)),h("td",{},txt(b,"label",{maxLength:23})),h("td",{},txt(b,"sub",{maxLength:23})),h("td",{},ts),actionCell(b),h("td",{},txt(b,"color",{placeholder:"#rrggbb",maxLength:7,style:"width:80px"})),h("td",{},test));
+    body.append(tr)});
+  /* tabs */
+  const tabs=$("#tabs");tabs.replaceChildren();
+  P.forEach((p,i)=>tabs.append(h("span",{class:"chip"+(i===cur?" on":""),textContent:p.name||("Page "+(i+1)),onclick:()=>{cur=i;render()}})));
+  if(P.length<MAXP)tabs.append(h("button",{type:"button",textContent:"+ page",onclick:()=>{P.push(newPage("Page "+(P.length+1)));cur=P.length-1;mark();render()}}));
+  const bar=$("#pagebar");bar.replaceChildren(h("span",{class:"mut"},"Page name"),txt(page,"name",{maxLength:15,style:"width:160px"}),
+    h("button",{type:"button",textContent:"\u25C0",title:"move left",disabled:cur===0,onclick:()=>{[P[cur-1],P[cur]]=[P[cur],P[cur-1]];cur--;mark();render()}}),
+    h("button",{type:"button",textContent:"\u25B6",title:"move right",disabled:cur===P.length-1,onclick:()=>{[P[cur+1],P[cur]]=[P[cur],P[cur+1]];cur++;mark();render()}}),
+    h("button",{type:"button",textContent:"Delete page",disabled:P.length<2,onclick:()=>{if(confirm('Delete page "'+page.name+'" and its buttons?')){P.splice(cur,1);cur=Math.min(cur,P.length-1);mark();render()}}}),
+    h("button",{type:"button",textContent:"Show on panel",onclick:async()=>{try{await api("/api/page",{method:"POST",body:JSON.stringify({page:cur})});say("panel switched")}catch(e){say(e.message,1)}}}));
+  /* the page-name input updates the tab chip when leaving the field */
+  bar.querySelector("input").onchange=()=>render()}
+function newPage(name){return{name,buttons:Array.from({length:SLOTS},()=>({type:"none",label:"",sub:""}))}}
+
+function clockSel(){const e=h("select");[["24","24-hour"],["12","12-hour"]].forEach(([v,l])=>e.append(h("option",{value:v,textContent:l,selected:(ST.clock24?"24":"12")===v})));e.onchange=()=>{ST.clock24=e.value==="24";mark()};return e}
+function settingsUI(){
+  const d=$("#settings");d.replaceChildren();
+  const zoneSel=h("select");let zp=false;
+  TZ.forEach(([n,p])=>{const on=!zp&&ST.tz===p;if(on)zp=true;zoneSel.append(h("option",{value:p,textContent:n+"  ("+p+")",selected:on}))});
+  if(!zp)zoneSel.prepend(h("option",{value:ST.tz,textContent:"custom ("+ST.tz+")",selected:true}));
+  zoneSel.onchange=()=>{ST.tz=zoneSel.value;mark()};
+  const browser=Intl.DateTimeFormat().resolvedOptions().timeZone,hit=TZ.find(([n])=>n===browser);
+  const row=(l,...c)=>h("div",{class:"row"},h("span",{style:"min-width:150px"},l),...c);
+  d.append(row("Time zone",zoneSel,hit&&hit[1]!==ST.tz?h("button",{type:"button",textContent:"Use this computer's ("+browser+")",onclick:()=>{ST.tz=hit[1];mark();settingsUI()}}):""),
+    row("Clock format",clockSel()),
+    row("Screen orientation",sel(ST,"orientation",[["landscape","landscape"],["portrait","portrait"],["landscape_flipped","landscape, flipped"],["portrait_flipped","portrait, flipped"]])),
+    row("Send keys over",sel(ST,"output",[["auto","automatic: USB if plugged in, else Bluetooth"],["usb","USB only"],["ble","Bluetooth only"],["both","both at once"]])),
+    row("Bluetooth keyboard",chk(ST,"ble_enabled","enabled"),h("span",{class:"mut"},"name"),txt(ST,"ble_name",{maxLength:20,style:"max-width:200px"}),h("span",{class:"mut"},"(turning it on/off or renaming needs a restart)")),
+    row("NTP servers",txt(ST,"ntp1",{style:"max-width:240px"}),txt(ST,"ntp2",{style:"max-width:240px"})),
+    row("Stock source",sel(ST,"stock_provider",[["stooq","Stooq (no key, may not work)"],["finnhub","Finnhub (free API key)"]]),
+      h("input",{type:"password",placeholder:ST.stock_key_set?"API key saved (type to replace)":"Finnhub API key",style:"max-width:260px",oninput:e=>{ST.stock_key=e.target.value;mark()}}),
+      ST.stock_key_set?chk(ST,"stock_key_clear","remove saved key"):""),
+    h("p",{class:"mut"},"Weather: Open-Meteo. Currency: Frankfurter (European Central Bank rates, updated on working days). Stocks: Finnhub gives live US quotes with a free key from finnhub.io; Stooq needs no key but may stop working. All need the panel to be online; data is not investment advice."))}
+
+function clean(b){
+  if(b.type==="none")return{type:"none"};
+  const o={...b};Object.keys(o).forEach(k=>{if(o[k]===undefined||o[k]==="")delete o[k]});
+  o.label=b.label||"";o.sub=b.sub||"";
+  if(b.type==="widget"&&b.widget==="clock")o.tz=b.tz||"";
+  return o}
+function payload(){
+  const pages=P.map(p=>{let bs=p.buttons.map(clean);while(bs.length&&bs[bs.length-1].type==="none")bs.pop();return{name:p.name,buttons:bs}});
+  const s={ntp1:ST.ntp1,ntp2:ST.ntp2,tz:ST.tz,clock24:!!ST.clock24,stock_provider:ST.stock_provider,orientation:ST.orientation,output:ST.output,ble_enabled:!!ST.ble_enabled,ble_name:ST.ble_name};
+  if(ST.stock_key)s.stock_key=ST.stock_key;if(ST.stock_key_clear)s.stock_key_clear=true;
+  return{pages,settings:s}}
+
+function status(){
+  const w=S.wifi;let t=w.connected?`Wi-Fi: ${w.ssid} - ${w.ip}`:(w.ssid?`Wi-Fi: trying ${w.ssid}...`:"Wi-Fi: not set up");
+  if(w.hotspot)t+=` | hotspot "${w.hotspot_ssid}" is on`;
+  t+=S.usb?" | USB: connected":" | USB: not connected";
+  t+=S.widgets&&S.widgets.time_synced?" | time synced":" | time not synced yet";
+  $("#status").textContent=t;$("#ssid").value=$("#ssid").value||w.ssid||"";
+  btShow();
+  const rs=(S.widgets&&S.widgets.requests)||[];
+  $("#wstatus").textContent=rs.length?rs.map(r=>`${r.key}: ${r.ok?"ok, "+r.age_s+" s ago":(r.error||"waiting for first fetch")}`).join("\n"):"No data widgets yet (clock widgets work offline once the time is synced).";
+  $("#wstatus").style.whiteSpace="pre-wrap"}
+function btShow(){
+  const b=S.bt||{};let t;
+  if(!b.enabled)t="Bluetooth is switched off. Enable it under Time, widgets and data, save, then restart the panel.";
+  else if(!b.available)t=b.error?"Bluetooth unavailable: "+b.error+". The C6 co-processor firmware may not include Bluetooth.":"Bluetooth is starting...";
+  else if(b.pairing)t=`Pairing is open for ${b.pairing_left_s} more seconds - add the device on your computer or phone now.`;
+  else if(b.connected)t=`Connected to ${b.peer}. ${b.bonded} paired device(s).`;
+  else t=b.bonded?`Ready. ${b.bonded} paired device(s); they reconnect automatically.`:"Ready, but no device is paired yet.";
+  $("#btstatus").textContent=t;
+  const on=b.enabled&&b.available;["#btpair","#btstop","#btforget"].forEach(x=>$(x).disabled=!on)}
+async function btAct(a){const m=$("#btmsg");try{await api("/api/bt",{method:"POST",body:JSON.stringify({action:a})});m.textContent=" done";m.className="ok";S=Object.assign(S,await api("/api/state"));btShow()}catch(e){m.textContent=" "+e.message;m.className="warn"}}
+function fillIp(){const c=S.ipcfg||{};$("#ipmode").value=c.static?"static":"dhcp";$("#ip").value=c.ip||"";$("#mask").value=c.mask||"";$("#gw").value=c.gateway||"";$("#dns").value=c.dns||"";ipToggle()}
+function ipToggle(){const st=$("#ipmode").value==="static";["#ip","#mask","#gw","#dns"].forEach(x=>$(x).disabled=!st)}
+function apiHelp(){const h2=location.host;
+  $("#apihelp").textContent=`curl -u admin:PASSWORD -X POST http://${h2}/api/press -d '{"label":"Copy"}'          # press a button by label (or "page":0,"index":0)
+curl -u admin:PASSWORD -X POST http://${h2}/api/page -d '{"page":1}'                    # switch the panel to page 2
+curl -u admin:PASSWORD -X POST http://${h2}/api/bt -d '{"action":"pair"}'                    # open the Bluetooth pairing window (or "stop", "forget")
+curl -u admin:PASSWORD -X POST http://${h2}/api/refresh -d '{}'                          # refresh widget data now
+curl -u admin:PASSWORD http://${h2}/api/state                                           # status, layout, settings
+curl -u admin:PASSWORD -X POST http://${h2}/api/ip -d '{"mode":"static","ip":"192.168.1.50","mask":"255.255.255.0","gateway":"192.168.1.1","dns":"192.168.1.1"}'
+curl -u admin:PASSWORD -X POST http://${h2}/api/ip -d '{"mode":"dhcp"}'`}
+
+async function load(keepPage){
+  S=await api("/api/state");
+  const keep=cur;
+  P=S.config.pages.map(p=>{const bs=p.buttons.slice();while(bs.length<SLOTS)bs.push({type:"none",label:"",sub:""});return{name:p.name,buttons:bs}});
+  const s=S.config.settings;ST={ntp1:s.ntp1,ntp2:s.ntp2,tz:s.tz,clock24:s.clock24,stock_provider:s.stock_provider,stock_key_set:s.stock_key_set,orientation:s.orientation,output:s.output,ble_enabled:s.ble_enabled,ble_name:s.ble_name};
+  cur=keepPage?Math.min(keep,P.length-1):0;errAt=null;dirty=false;$("#dirty").textContent="";
+  let dl=$("#keys");if(!dl){dl=h("datalist",{id:"keys"});document.body.append(dl)}
+  dl.replaceChildren(...S.catalog.keys.map(k=>h("option",{value:k})));
+  render();settingsUI();status();fillIp();apiHelp()}
+
+$("#save").onclick=async()=>{
+  try{await api("/api/config",{method:"POST",body:JSON.stringify(payload())});say("saved");await load(true)}
+  catch(e){const m=/page (\d+), button (\d+)/.exec(e.message);if(m&&+m[1]-1<P.length){cur=+m[1]-1;errAt=[cur,+m[2]-1];render()}say(e.message,1)}};
+$("#reload").onclick=()=>load(true);
+$("#wsave").onclick=async()=>{const m=$("#wmsg");try{await api("/api/wifi",{method:"POST",body:JSON.stringify({ssid:$("#ssid").value,password:$("#wpass").value})});m.textContent=" connecting - watch the panel for its new address";m.className="ok"}catch(e){m.textContent=" "+e.message;m.className="warn"}};
+$("#ipmode").onchange=ipToggle;
+$("#ipsave").onclick=async()=>{const m=$("#ipmsg");try{await api("/api/ip",{method:"POST",body:JSON.stringify({mode:$("#ipmode").value,ip:$("#ip").value.trim(),mask:$("#mask").value.trim(),gateway:$("#gw").value.trim(),dns:$("#dns").value.trim()})});m.textContent=" saved - reconnecting";m.className="ok"}catch(e){m.textContent=" "+e.message;m.className="warn"}};
+const calMsg=(t,bad)=>{const m=$("#calmsg");m.textContent=" "+t;m.className=bad?"warn":"ok"};
+$("#cal").onclick=async()=>{try{await api("/api/calibrate",{method:"POST",body:JSON.stringify({action:"start"})});calMsg("calibration is running on the panel")}catch(e){calMsg(e.message,1)}};
+$("#calreset").onclick=async()=>{try{await api("/api/calibrate",{method:"POST",body:JSON.stringify({action:"reset"})});calMsg("touch mapping reset")}catch(e){calMsg(e.message,1)}};
+$("#btpair").onclick=()=>btAct("pair");$("#btstop").onclick=()=>btAct("stop");
+$("#btforget").onclick=()=>{if(confirm("Remove all paired Bluetooth devices?"))btAct("forget")};
+$("#wrefresh").onclick=async()=>{try{await api("/api/refresh",{method:"POST",body:"{}"});say("refreshing")}catch(e){say(e.message,1)}};
+$("#restart").onclick=async()=>{if(!confirm("Restart the panel now?"))return;try{await api("/api/reboot",{method:"POST",body:"{}"});$("#rmsg").textContent=" restarting - reload this page in about 20 seconds"}catch(e){$("#rmsg").textContent=" "+e.message}};
+window.addEventListener("beforeunload",e=>{if(dirty){e.preventDefault();e.returnValue=""}});
+load().catch(e=>$("#status").textContent="Could not load: "+e.message);
+setInterval(()=>api("/api/state").then(s=>{S.wifi=s.wifi;S.usb=s.usb;S.widgets=s.widgets;S.bt=s.bt;status()}).catch(()=>{}),5000);
+</script></body></html>
